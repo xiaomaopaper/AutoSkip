@@ -1,25 +1,11 @@
 package top.xjunz.automator.ui
 
-import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
@@ -37,24 +23,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.Dialog
-import com.itos.coui.icon.Icon
-import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Scaffold
-import com.itos.coui.navigation.CouiNavigationBarAction
-import com.itos.coui.navigation.CouiNavigationBarDefaults
-import com.itos.coui.navigation.CouiNavigationItem
-import com.itos.coui.navigation.NavigationBar
-import com.itos.coui.text.CouiTextKind
-import com.itos.coui.text.Text
 import com.itos.coui.theme.CouiTheme
 import com.itos.coui.theme.LocalCouiTextStyle
 import com.itos.coui.topappbar.TopAppBar
@@ -87,17 +63,17 @@ fun AutoSkipApp(
 ) {
     val destinations = remember {
         listOf(
-            CouiNavigationItem(
+            LiquidGlassTabItem(
                 title = "主页",
                 icon = Icons.Outlined.Home,
                 selectedIcon = Icons.Filled.Home
             ),
-            CouiNavigationItem(
+            LiquidGlassTabItem(
                 title = "统计",
                 icon = Icons.Outlined.BarChart,
                 selectedIcon = Icons.Filled.BarChart
             ),
-            CouiNavigationItem(
+            LiquidGlassTabItem(
                 title = "设置",
                 icon = Icons.Outlined.Settings,
                 selectedIcon = Icons.Filled.Settings
@@ -107,6 +83,7 @@ fun AutoSkipApp(
 
     val pagerState = rememberPagerState(initialPage = 0) { destinations.size }
     val scope = rememberCoroutineScope()
+    val backdropLayer = rememberGraphicsLayer()
 
     val isAvailable = viewModel.isAvailable.observeAsStateCompat(false)
     val isGranted = viewModel.isGranted.observeAsStateCompat(false)
@@ -129,6 +106,7 @@ fun AutoSkipApp(
     val shizukuReady = isAvailable && isGranted
 
     CouiTheme {
+        val pageBg = CouiTheme.colorScheme.background
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
@@ -142,76 +120,72 @@ fun AutoSkipApp(
                 )
             },
             bottomBar = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    NavigationBar(
-                        items = destinations,
-                        selectedIndex = pagerState.targetPage,
-                        showSelectionIndicator = true,
-                        pagerState = pagerState,
-                        rightAction = CouiNavigationBarAction(
-                            icon = if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-                            contentDescription = if (isRunning) "停止服务" else "启动服务",
-                            visible = shizukuReady || isRunning,
-                            onClick = { viewModel.toggleService() },
-                            style = if (isRunning) {
-                                CouiNavigationBarDefaults.coloredActionStyle()
-                            } else {
-                                CouiNavigationBarDefaults.transparentActionStyle()
-                            }
-                        ),
-                        onSelection = { idx ->
-                            scope.launch { pagerState.animateScrollToPage(idx) }
-                        }
-                    )
-                } else {
-                    LegacyCapsuleBottomBar(
-                        items = destinations,
-                        selectedIndex = pagerState.currentPage,
-                        onSelect = { idx ->
-                            scope.launch { pagerState.animateScrollToPage(idx) }
-                        }
-                    )
-                }
+                LiquidGlassBottomBar(
+                    items = destinations,
+                    pagerState = pagerState,
+                    backdropLayer = backdropLayer,
+                    showActionButton = shizukuReady || isRunning,
+                    isActionActive = isRunning,
+                    actionIcon = if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                    actionContentDescription = if (isRunning) "停止服务" else "启动服务",
+                    onSelectTab = { idx ->
+                        scope.launch { pagerState.animateScrollToPage(idx) }
+                    },
+                    onActionClick = { viewModel.toggleService() }
+                )
             }
         ) { contentPadding ->
-            HorizontalPager(
-                state = pagerState,
+            // Record full-screen content viewport into backdropLayer for real-time AGSL Liquid Glass refraction
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .consumeWindowInsets(contentPadding),
-                beyondViewportPageCount = 1
-            ) { page ->
-                when (page) {
-                    0 -> HomeTab(
-                        contentPadding = contentPadding,
-                        viewModel = viewModel,
-                        isAvailable = isAvailable,
-                        isGranted = isGranted,
-                        isRunning = isRunning,
-                        isBinding = isBinding,
-                        isInstalled = isInstalled,
-                        fallbackRunning = fallbackRunning,
-                        skippingTimes = skippingTimes,
-                        onToggleService = { viewModel.toggleService() },
-                        onRequestPermission = onRequestPermission,
-                        onShizukuAction = onShizukuAction,
-                        onOpenTest = onOpenTest,
-                        onDumpLog = onDumpLog,
-                        onToast = onToast
-                    )
-                    1 -> StatsTab(
-                        contentPadding = contentPadding,
-                        viewModel = viewModel,
-                        skippingTimes = skippingTimes,
-                        onToast = onToast
-                    )
-                    2 -> SettingsTab(
-                        contentPadding = contentPadding,
-                        viewModel = viewModel,
-                        fallbackRunning = fallbackRunning,
-                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-                        onToast = onToast
-                    )
+                    .background(pageBg)
+                    .drawWithContent {
+                        backdropLayer.record {
+                            this@drawWithContent.drawContent()
+                        }
+                        drawContent()
+                    }
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .consumeWindowInsets(contentPadding),
+                    beyondViewportPageCount = 1
+                ) { page ->
+                    when (page) {
+                        0 -> HomeTab(
+                            contentPadding = contentPadding,
+                            viewModel = viewModel,
+                            isAvailable = isAvailable,
+                            isGranted = isGranted,
+                            isRunning = isRunning,
+                            isBinding = isBinding,
+                            isInstalled = isInstalled,
+                            fallbackRunning = fallbackRunning,
+                            skippingTimes = skippingTimes,
+                            onToggleService = { viewModel.toggleService() },
+                            onRequestPermission = onRequestPermission,
+                            onShizukuAction = onShizukuAction,
+                            onOpenTest = onOpenTest,
+                            onDumpLog = onDumpLog,
+                            onToast = onToast
+                        )
+                        1 -> StatsTab(
+                            contentPadding = contentPadding,
+                            viewModel = viewModel,
+                            skippingTimes = skippingTimes,
+                            onToast = onToast
+                        )
+                        2 -> SettingsTab(
+                            contentPadding = contentPadding,
+                            viewModel = viewModel,
+                            fallbackRunning = fallbackRunning,
+                            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                            onToast = onToast
+                        )
+                    }
                 }
             }
         }
@@ -223,59 +197,5 @@ fun AutoSkipApp(
             message = errorMessage,
             confirmAction = CouiDialogAction("确定", onClick = { showErrorDialog = false })
         )
-    }
-}
-
-@Composable
-private fun LegacyCapsuleBottomBar(
-    items: List<CouiNavigationItem>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit
-) {
-    val colors = CouiPageDefaults.themeColors()
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(32.dp))
-                .background(colors.card.copy(alpha = 0.92f))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items.forEachIndexed { idx, item ->
-                val selected = idx == selectedIndex
-                val tint = if (selected) CouiTheme.colorScheme.accent else colors.summary
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(if (selected) CouiTheme.colorScheme.accent.copy(alpha = 0.12f) else Color.Transparent)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onSelect(idx) }
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = if (selected) (item.selectedIcon ?: item.icon) else item.icon,
-                        contentDescription = item.title,
-                        tint = tint,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = item.title,
-                        kind = CouiTextKind.ItemSummary,
-                        color = tint
-                    )
-                }
-            }
-        }
     }
 }
