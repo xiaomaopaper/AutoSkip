@@ -1,16 +1,13 @@
 plugins {
     id 'com.android.library'
-    id 'dev.rikka.tools.refine.gradle-plugin'
 }
 
 android {
-    compileSdkVersion 30
+    namespace 'top.xjunz.hidden_api'
+    compileSdk 35
 
     defaultConfig {
-        minSdkVersion 23
-        targetSdkVersion 30
-
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        minSdk 24
         consumerProguardFiles "consumer-rules.pro"
     }
 
@@ -20,16 +17,18 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+
+    buildFeatures {
+        aidl true
+    }
+
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 }
 
 dependencies {
-    testImplementation 'junit:junit:4.+'
-    androidTestImplementation 'androidx.test.ext:junit:1.1.2'
-    androidTestImplementation 'androidx.test.espresso:espresso-core:3.3.0'
-    annotationProcessor 'dev.rikka.tools.refine:annotation-processor:3.0.3'
-    compileOnly 'dev.rikka.tools.refine:annotation:3.0.3'
+    annotationProcessor 'dev.rikka.tools.refine:annotation-processor:4.4.0'
+    compileOnly 'dev.rikka.tools.refine:annotation:4.4.0'
 }

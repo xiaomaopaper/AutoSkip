@@ -1,17 +1,26 @@
 package top.xjunz.automator.app
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
-import androidx.lifecycle.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuProvider.MANAGER_APPLICATION_ID
 import top.xjunz.automator.AutomatorConnection
@@ -19,253 +28,226 @@ import top.xjunz.automator.BuildConfig
 import top.xjunz.automator.IAutomatorConnection
 import top.xjunz.automator.OnCheckResultListener
 import top.xjunz.automator.model.Record
+import top.xjunz.automator.service.AutomatorTileService
+import top.xjunz.automator.service.FallbackAccessibilityService
 import java.io.FileInputStream
-import java.util.*
 import java.util.concurrent.TimeoutException
 
-
 /**
- * A [ViewModel], which manipulating the automator service. This [ViewModel] is across the
- * [Application]'s lifecycle cuz it's stored in the [AutomatorApp.appViewModelStore]. We do so
- * because we want this [ViewModel] to be shared within activities.
- *
- * @author xjunz 2021/6/26
+ * Application-scoped ViewModel managing Shizuku UserService (with coroutines, Shizuku v13 peekUserService)
+ * and unifying status/diagnostics with [FallbackAccessibilityService].
  */
-class AutomatorViewModel constructor(val app: Application) : AndroidViewModel(app) {
+class AutomatorViewModel(val app: Application) : AndroidViewModel(app) {
     private val tag = "Automator"
     var initialized = false
 
     fun init() {
+        if (initialized) return
+        initialized = true
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
+        runCatching {
+            app.registerReceiver(screenOnReceiver, IntentFilter(Intent.ACTION_SCREEN_ON))
+        }
         readSkippingCount()
     }
 
     companion object {
         const val BINDING_SERVICE_TIMEOUT_MILLS = 5000L
+        private const val SERVICE_TAG = "automator_v2"
         fun get(): AutomatorViewModel {
-            return ViewModelProvider(AutomatorApp.me, ViewModelProvider.AndroidViewModelFactory(AutomatorApp.me))
-                .get(AutomatorViewModel::class.java)
+            return ViewModelProvider(
+                AutomatorApp.me,
+                ViewModelProvider.AndroidViewModelFactory.getInstance(AutomatorApp.me)
+            )[AutomatorViewModel::class.java]
         }
     }
 
-    /**
-     * Whether we have got the Shizuku permission or not.
-     */
-    val isGranted = MutableLiveData<Boolean>()
-
-    /**
-     * Whether our service is running or not. When [isAvailable] becomes false, our service would be
-     * killed expectedly. Meanwhile, [isGranted] will not affect this value once our service is started.
-     */
-    val isRunning = MutableLiveData<Boolean>()
-
-    /**
-     * Whether our service is under binding state.
-     */
-    val isBinding = MutableLiveData<Boolean>()
-
-    /**
-     * Whether the Shizuku service is started and we've obtained the binder or not.
-     */
-    val isAvailable = MutableLiveData<Boolean>()
-
-    /**
-     * Whether the shizuku manager is installed and enabled.
-     */
-    val isInstalled = MutableLiveData<Boolean>()
-
-    /**
-     * Whether the auto starter has tried to start the service on boot no matter whether it succeeded
-     * or not.
-     */
+    val isGranted = MutableLiveData(false)
+    val isRunning = MutableLiveData(false)
+    val isBinding = MutableLiveData(false)
+    val isAvailable = MutableLiveData(false)
+    val isInstalled = MutableLiveData(false)
     val isAutoStarted = MutableLiveData<Boolean?>()
-
     val error = MutableLiveData<Throwable?>()
+    val skippingTimes = MutableLiveData(0)
 
-    val skippingTimes = MutableLiveData<Int?>()
-
-    /**
-     * The millisecond timestamp when our service is started.
-     */
     var serviceStartTimestamp = -1L
 
-    var pfds = arrayOfNulls<ParcelFileDescriptor>(3)
+    private var pfds = arrayOfNulls<ParcelFileDescriptor>(3)
+    private var pendingBindDeferred: CompletableDeferred<Boolean>? = null
+    private var automatorService: IAutomatorConnection? = null
 
-    /**
-     * Check whether the Shizuku manager is installed on this device.
-     */
+    private val screenOnReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_ON) {
+                whenServiceIsAlive { notifyScreenOn() }
+            }
+        }
+    }
+
+    fun isAnyBackendRunning(): Boolean {
+        return isRunning.value == true || FallbackAccessibilityService.instance != null
+    }
+
+    fun getEffectiveStartTimestamp(): Long {
+        if (isRunning.value == true && serviceStartTimestamp > 0) return serviceStartTimestamp
+        if (FallbackAccessibilityService.instance != null) return FallbackAccessibilityService.startTimestamp
+        return -1L
+    }
+
     fun syncShizukuInstallationState() {
         isInstalled.value = runCatching {
-            app.packageManager.getApplicationInfo(MANAGER_APPLICATION_ID, PackageManager.GET_UNINSTALLED_PACKAGES)
+            app.packageManager.getApplicationInfo(MANAGER_APPLICATION_ID, 0)
         }.isSuccess
-    }
-
-
-    private val serviceNameSuffix = "service"
-    private val serviceName = "${BuildConfig.APPLICATION_ID}:$serviceNameSuffix"
-
-    /**
-     * Bind a running service if any and kill all unbindable services created by us to avoid launching
-     * multiple services.
-     *
-     * Shizuku has no build-in apis to judge whether a user service is still alive or not.
-     * Then we have to fallback using the 'ps' cmd.
-     *
-     * V12: [Shizuku.peekUserService] is not safe in some cases.
-     */
-    @Suppress("Deprecation")
-    fun bindRunningServiceOrKill() = viewModelScope.launch {
-        isBinding.value = true
-        var bound: Boolean? = null
-        withContext(Dispatchers.IO) {
-            val isAboveO = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            Shizuku.newProcess(if (isAboveO) arrayOf("ps", "-A", "-o", "pid", "-o", "name") else arrayOf("ps"), null, "/")
-                .apply {
-                    inputStream.bufferedReader().useLines { sequence ->
-                        sequence.forEach { line ->
-                            if (line.endsWith(serviceName)) {
-                                val pid = if (isAboveO) {
-                                    line.trimIndent().split(" ")[0]
-                                } else {
-                                    StringTokenizer(line, " ").run {
-                                        nextToken()
-                                        nextToken()
-                                    }
-                                }
-                                if (bound == null) {
-                                    bound = bindServiceLocked()
-                                    if (bound != true) {
-                                        killProcess(pid)
-                                    }
-                                } else {
-                                    killProcess(pid)
-                                }
-                            }
-                        }
-                    }
-                }.destroy()
-        }
-        isRunning.value = bound == true
-        isBinding.value = false
-    }
-
-    @Suppress("Deprecation")
-    private fun killProcess(pid: String) {
-        //outputStream.write() seems not working, have to create a new process
-        Shizuku.newProcess(arrayOf("kill", pid), null, "/").apply {
-            waitFor()
-            destroy()
-        }
     }
 
     private val userServiceStandaloneProcessArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(BuildConfig.APPLICATION_ID, AutomatorConnection::class.java.name))
-            .processNameSuffix(serviceNameSuffix).debuggable(BuildConfig.DEBUG).version(BuildConfig.VERSION_CODE)
+            .daemon(true)
+            .tag(SERVICE_TAG)
+            .processNameSuffix("service")
+            .debuggable(BuildConfig.DEBUG)
+            .version(BuildConfig.VERSION_CODE)
     }
 
     private val deathRecipient: IBinder.DeathRecipient by lazy {
         IBinder.DeathRecipient {
-            Log.i(tag, "The remote service is dead!")
+            Log.i(tag, "Remote service binder died")
+            automatorService = null
             isRunning.postValue(false)
-            Shizuku.unbindUserService(userServiceStandaloneProcessArgs, userServiceConnection, false)
+            AutomatorTileService.requestTileUpdate(app)
+            runCatching {
+                Shizuku.unbindUserService(userServiceStandaloneProcessArgs, userServiceConnection, false)
+            }
         }
     }
-    private var automatorService: IAutomatorConnection? = null
+
     private val userServiceConnection by lazy {
         object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) = synchronized(lock) {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                var success = false
                 if (binder != null && binder.pingBinder()) {
-                    automatorService = IAutomatorConnection.Stub.asInterface(binder)
-                    automatorService?.run {
-                        try {
-                            Log.i(tag, sayHello())
-                            binder.linkToDeath(deathRecipient, 0)
-                            if (!isMonitoring) {
-                                setBasicEnvInfo(AutomatorApp.getBasicEnvInfo())
-                                initFileDescriptors()
-                                setFileDescriptors(pfds)
-                                startMonitoring()
-                                Log.i(tag, "Monitoring started successfully!")
+                    val service = IAutomatorConnection.Stub.asInterface(binder)
+                    automatorService = service
+                    try {
+                        Log.i(tag, service.sayHello())
+                        val initErr = service.lastError
+                        if (!initErr.isNullOrBlank()) {
+                            error.postValue(IllegalStateException(initErr))
+                            runCatching {
+                                Shizuku.unbindUserService(userServiceStandaloneProcessArgs, this, true)
                             }
-                            skippingTimes.value = skippingCount
-                            serviceStartTimestamp = startTimestamp
-                            isRunning.value = true
-                        } catch (t: Throwable) {
-                            t.printStackTrace()
-                            error.value = t
+                            automatorService = null
+                        } else {
+                            binder.linkToDeath(deathRecipient, 0)
+                            service.updateConfig(ConfigStore.load().toJson())
+                            if (!service.isMonitoring) {
+                                service.setBasicEnvInfo(AutomatorApp.getBasicEnvInfo())
+                                initFileDescriptors()
+                                service.setFileDescriptors(pfds)
+                                service.startMonitoring()
+                                Log.i(tag, "Monitoring started successfully")
+                            }
+                            skippingTimes.postValue(service.skippingCount)
+                            serviceStartTimestamp = service.startTimestamp
+                            isRunning.postValue(true)
+                            AutomatorTileService.requestTileUpdate(app)
+                            success = true
                         }
+                    } catch (t: Throwable) {
+                        t.printStackTrace()
+                        error.postValue(t)
+                        automatorService = null
                     }
                 }
-                isBinding.value = false
-                notified = true
-                lock.notify()
+                isBinding.postValue(false)
+                pendingBindDeferred?.complete(success)
+                pendingBindDeferred = null
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
-                isRunning.value = false
+                automatorService = null
+                isRunning.postValue(false)
+                AutomatorTileService.requestTileUpdate(app)
             }
         }
     }
 
-    private val lock = Object()
-    private var notified = false
-
     /**
-     * Bind the remote service and wait for the binding result.
+     * Shizuku v13+: peek existing UserService without spawning legacy `ps`/`kill` shell processes.
      */
-    private fun bindServiceLocked(): Boolean = synchronized(lock) {
+    fun peekExistingService() = viewModelScope.launch {
+        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) return@launch
+        isBinding.value = true
+        val aliveVersion = withContext(Dispatchers.IO) {
+            runCatching {
+                Shizuku.peekUserService(userServiceStandaloneProcessArgs, userServiceConnection)
+            }.getOrDefault(-1)
+        }
+        if (aliveVersion >= 0) {
+            bindServiceInternal(silent = true)
+        } else {
+            isRunning.value = false
+            isBinding.value = false
+        }
+    }
+
+    fun bindService() = viewModelScope.launch {
+        bindServiceInternal(silent = false)
+    }
+
+    private suspend fun bindServiceInternal(silent: Boolean) {
+        isBinding.value = true
+        val deferred = CompletableDeferred<Boolean>()
+        pendingBindDeferred = deferred
         try {
             Shizuku.bindUserService(userServiceStandaloneProcessArgs, userServiceConnection)
-            lock.wait(BINDING_SERVICE_TIMEOUT_MILLS)
-        } catch (t: Throwable) {
-            t.printStackTrace()
-            return false
-        }
-        return isRunning.value == true
-    }
-
-    /**
-     * Bind the remote service and notify the [error] when something wrong happens.
-     */
-    @Suppress("BlockingMethodInNonBlockingContext")
-    fun bindService() = viewModelScope.launch {
-        try {
-            isBinding.value = true
-            withContext(Dispatchers.Default) {
-                synchronized(lock) {
-                    notified = false
-                    Shizuku.bindUserService(userServiceStandaloneProcessArgs, userServiceConnection)
-                    lock.wait(BINDING_SERVICE_TIMEOUT_MILLS)
-                    if (!notified) throw TimeoutException("Timeout while connecting to the remote service")
-                }
+            val ok = withTimeout(BINDING_SERVICE_TIMEOUT_MILLS) {
+                deferred.await()
+            }
+            if (!ok && !silent && error.value == null) {
+                error.value = IllegalStateException("未能连接到远程服务，请检查 Shizuku 状态")
+            }
+        } catch (e: TimeoutCancellationException) {
+            pendingBindDeferred = null
+            isBinding.value = false
+            if (!silent) {
+                error.value = TimeoutException("连接远程服务超时（${BINDING_SERVICE_TIMEOUT_MILLS}ms）")
             }
         } catch (t: Throwable) {
-            t.printStackTrace()
-            error.value = t
+            pendingBindDeferred = null
             isBinding.value = false
+            if (!silent) {
+                error.value = t
+            }
         }
     }
 
     fun toggleService() {
         if (isRunning.value == true) {
-            Shizuku.unbindUserService(userServiceStandaloneProcessArgs, userServiceConnection, true)
+            whenServiceIsAlive { flushData() }
+            runCatching {
+                Shizuku.unbindUserService(userServiceStandaloneProcessArgs, userServiceConnection, true)
+            }
+            automatorService = null
+            isRunning.value = false
+            AutomatorTileService.requestTileUpdate(app)
         } else {
             bindService()
         }
     }
 
-    //https://youtrack.jetbrains.com/issue/KTIJ-838
-    @Suppress("BlockingMethodInNonBlockingContext")
     fun readSkippingCount() = viewModelScope.launch {
-        var times = 0
-        withContext(Dispatchers.IO) {
+        val times = withContext(Dispatchers.IO) {
             val file = app.getFileStreamPath(COUNT_FILE_NAME)
             if (file.exists()) {
-                FileInputStream(file).bufferedReader().useLines {
-                    times = it.firstOrNull()?.toIntOrNull() ?: 0
-                }
-            }
+                runCatching {
+                    FileInputStream(file).bufferedReader().useLines {
+                        it.firstOrNull()?.toIntOrNull() ?: 0
+                    }
+                }.getOrDefault(0)
+            } else 0
         }
         skippingTimes.value = times
     }
@@ -278,52 +260,90 @@ class AutomatorViewModel constructor(val app: Application) : AndroidViewModel(ap
     }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        isAvailable.value = true
-        isGranted.value = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        if (isGranted.value == true) {
-            bindRunningServiceOrKill()
+        isAvailable.postValue(true)
+        val granted = runCatching {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        isGranted.postValue(granted)
+        if (granted) {
+            peekExistingService()
         }
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        isAvailable.value = false
+        isAvailable.postValue(false)
+        isRunning.postValue(false)
+        automatorService = null
+        AutomatorTileService.requestTileUpdate(app)
     }
 
-    fun isServiceAlive(): Boolean = automatorService?.asBinder()?.pingBinder() ?: false
+    fun isServiceAlive(): Boolean {
+        return (automatorService?.asBinder()?.pingBinder() == true) ||
+                FallbackAccessibilityService.instance != null
+    }
 
     private inline fun whenServiceIsAlive(block: IAutomatorConnection.() -> Unit) {
-        if (isServiceAlive()) {
+        val svc = automatorService ?: return
+        if (svc.asBinder().pingBinder()) {
             try {
-                block(automatorService!!)
+                block(svc)
             } catch (t: Throwable) {
                 error.postValue(t)
             }
         }
     }
 
+    fun pushConfigToRemote(configJson: String) = whenServiceIsAlive {
+        updateConfig(configJson)
+    }
+
     fun dumpLog() = whenServiceIsAlive {
+        flushData()
         persistLog()
     }
 
-    fun launchStandaloneCheck(listener: OnCheckResultListener) = whenServiceIsAlive {
-        standaloneCheck(listener)
+    fun launchStandaloneCheck(listener: OnCheckResultListener) {
+        if (automatorService?.asBinder()?.pingBinder() == true) {
+            whenServiceIsAlive { standaloneCheck(listener) }
+        } else {
+            FallbackAccessibilityService.instance?.performStandaloneCheck(listener)
+        }
     }
 
-    fun updateSkippingCount() = whenServiceIsAlive {
-        skippingTimes.value = skippingCount
+    fun updateSkippingCount() {
+        if (automatorService?.asBinder()?.pingBinder() == true) {
+            whenServiceIsAlive {
+                skippingTimes.postValue(skippingCount)
+            }
+        } else {
+            readSkippingCount()
+        }
     }
-
 
     fun updateGranted() {
         if (Shizuku.pingBinder()) {
+            isAvailable.value = true
             isGranted.value = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        } else {
+            isAvailable.value = false
         }
     }
 
     fun getRecordListFromRemote(): MutableList<Record>? {
-        whenServiceIsAlive {
-            return records
+        if (automatorService?.asBinder()?.pingBinder() == true) {
+            whenServiceIsAlive {
+                return records
+            }
         }
-        return null
+        return FallbackAccessibilityService.instance?.getCurrentRecords()
+    }
+
+    fun getDiagnosticsJson(): String {
+        if (automatorService?.asBinder()?.pingBinder() == true) {
+            whenServiceIsAlive {
+                return diagnosticsJson ?: "[]"
+            }
+        }
+        return FallbackAccessibilityService.instance?.getCurrentDiagnosticsJson() ?: "[]"
     }
 }

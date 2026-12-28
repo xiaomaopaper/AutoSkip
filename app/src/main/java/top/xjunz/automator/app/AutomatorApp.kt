@@ -5,13 +5,10 @@ import android.content.Context
 import android.os.Build
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import com.google.android.material.color.DynamicColors
 import rikka.shizuku.Shizuku
 import rikka.sui.Sui
 import top.xjunz.automator.BuildConfig
-
-/**
- * @author xjunz 2021/6/25
- */
 
 const val RECORD_FILE_NAME = "records"
 const val LOG_FILE_NAME = "log.txt"
@@ -26,6 +23,7 @@ class AutomatorApp : Application(), ViewModelStoreOwner {
         lateinit var me: AutomatorApp
         lateinit var appContext: Context
         private val metrics by lazy { appContext.resources.displayMetrics }
+
         fun getBasicEnvInfo(): String {
             val sb = StringBuilder()
             sb.append("========Basic Env Info========")
@@ -45,15 +43,16 @@ class AutomatorApp : Application(), ViewModelStoreOwner {
 
         fun getScreenWidth() = metrics.widthPixels
         fun getScreenHeight() = metrics.heightPixels
-
     }
 
     override fun onCreate() {
         super.onCreate()
         Sui.init(BuildConfig.APPLICATION_ID)
+        DynamicColors.applyToActivitiesIfAvailable(this)
         appContext = applicationContext
         me = this
     }
 
-    override fun getViewModelStore() = appViewModelStore
+    override val viewModelStore: ViewModelStore
+        get() = appViewModelStore
 }

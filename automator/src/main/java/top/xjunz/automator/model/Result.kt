@@ -54,6 +54,8 @@ data class Result(
         return sb.toString()
     }
 
+    fun reasonSummary(): String = reasonToString()
+
     private fun reasonToString(): String {
         val sb = StringBuilder()
         if (isReasonPatriarchal()) {

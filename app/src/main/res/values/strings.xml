@@ -2,25 +2,18 @@
     <string name="app_name">自动跳过</string>
     <string name="skip_in_seconds">跳过 %s 秒</string>
     <string name="activate_via_shizuku">使用<b> Shizuku </b>激活</string>
-    <string name="intro_to_shizuku">本服务需要Shizuku的授权才能正常使用，如果您已安装<a href="https://github.com/RikkaApps/Sui">Sui</a>，
-        那么也可通过Sui启动。Shizuku是一个安全可信的开源项目，你可以在<a href='https://github.com/RikkaApps/Shizuku'>这里</a>查看源代码和更多详细信息。</string>
+    <string name="intro_to_shizuku">本服务优先通过 Shizuku / <a href="https://github.com/RikkaApps/Sui">Sui</a> 启动，无需常驻无障碍服务；若 UiAutomation 被占用或无线调试重启后未启动，也可在设置中启用「无障碍兜底模式」。</string>
     <string name="m_restriction">在<b> Android 6.0 </b>上的限制</string>
-    <string name="intro_m_restriction">由于系统限制，在Android 6.0中，本应用与无障碍服务冲突。
-        在服务启动之后，无障碍服务将会结束运行；并且在停止服务之后，无障碍服务才会重新启动。</string>
-    <string name="more_to_say">本应用专注于帮助您跳过应用的启动广告/宣传页。\n\n
-        相比于其他同类产应用，本应用有以下优点：\n\n
-        • 不需要您手动开启辅助功能\n
-        • 支持开机自启\n
-        • 不需要在通知栏显示通知以保持后台运行\n
-        • 无需保活，后台常驻\n
-        • 省电且占用系统资源少\n\n除此之外，本应用是<a href='automator://about'>开源</a>应用，您不必担心此应用在后台“做坏事”。
-    </string>
+    <string name="intro_m_restriction">由于系统限制，在Android 6.0中，本应用与无障碍服务冲突。在服务启动之后，无障碍服务将会结束运行；并且在停止服务之后，无障碍服务才会重新启动。</string>
+    <string name="more_to_say">自动跳过 v2.0 专注于轻量、稳定、防误触地跳过应用启动广告与开屏页。\n\n• 优先 Shizuku / Sui 通道，支持无障碍兜底\n• 增量节流落盘，防杀进程丢统计\n• 支持启动窗口期过滤、应用黑白名单与精准 JSON 规则\n• 支持系统下拉快捷磁贴一键启停\n\n本应用为<a href='automator://about'>开源</a>应用，安全透明。</string>
     <string name="more">更多</string>
     <string name="service_is_running">服务正在运行…</string>
-    <string name="format_running_duration">已运行 %02d:%02d:%02d</string>
+    <string name="service_accessibility_running">无障碍兜底运行中…</string>
+    <string name="format_running_duration">已运行 %1$02d:%2$02d:%3$02d</string>
     <string name="stop_spaced">停止&#160;&#160;</string>
     <string name="about">关于</string>
-    <string name="settings">设置</string>
+    <string name="settings">引擎与规则设置</string>
+    <string name="caption_settings">关键词、启动窗口期、白名单、精准规则与诊断日志</string>
     <string name="statistics">统计数据</string>
     <string name="format_total_count">累计已跳过 %d 次</string>
     <string name="caption_test">测试服务是否激活并且能否正常使用</string>
@@ -33,7 +26,7 @@
     <string name="service_not_started">服务未启动</string>
     <string name="pls_start_service">请先启动服务</string>
     <string name="hint_start_service">点击右侧按钮启动服务</string>
-    <string name="pls_activate_service">请先在下方激活服务</string>
+    <string name="pls_activate_service">请先在下方激活 Shizuku，或在设置中开启无障碍兜底</string>
     <string name="service_connecting">正在启动服务…</string>
     <string name="launch_shizuku_client">打开Shizuku</string>
     <string name="pls_grant_manually">您已选择「拒绝且不再询问」该应用的权限申请，请手动打开授权管理器进行授权。</string>
@@ -52,7 +45,7 @@
     <string name="icon">图标</string>
     <string name="format_count">%d次</string>
     <string name="format_count_per_day">平均 %.1f 次每天</string>
-    <string name="format_duration">共%d天%d时%d分</string>
+    <string name="format_duration">共%1$d天%2$d时%3$d分</string>
     <string name="format_first_time">首次: %s</string>
     <string name="format_latest_time">最近: %s</string>
     <string name="records">记录</string>
@@ -79,13 +72,23 @@
     <string name="update">下载最新版</string>
     <string name="mail_subject">「自动跳过」反馈 %s</string>
     <string name="mail_body">%s\n*使用Gmail等邮箱软件可自动添加附件。如当前邮箱软件无法添加附件，烦请导出日志后手动添加该日志为附件。*\n问题描述:\n</string>
-    <string name="license">此应用以Apache-2.0 License协议<a href='https://github.com/xjunz/AutoSkip'>开源</a>。
-        如果您喜欢此应用，可以点击下方「捐赠」按钮以支持我的工作。</string>
-    <string name="cr">Copyright © XJUNZ 2021</string>
+    <string name="license">此应用以Apache-2.0 License协议<a href='https://github.com/xjunz/AutoSkip'>开源</a>（v2.0 现代演进版）。</string>
+    <string name="cr">Copyright © XJUNZ 2021-2026</string>
     <string name="no_log">无日志</string>
     <string name="feedback_group">加群</string>
     <string name="feedback_email">邮件</string>
     <string name="feedback_issues">Issues</string>
     <string name="night_mode">夜间模式</string>
     <string name="text">文本</string>
+
+    <!-- v2.0 New Strings -->
+    <string name="tile_shizuku_running">Shizuku 运行中</string>
+    <string name="tile_accessibility_running">无障碍兜底中</string>
+    <string name="tile_stopped">已停止</string>
+    <string name="accessibility_service_label">自动跳过（无障碍兜底）</string>
+    <string name="accessibility_service_desc">当 Shizuku 未启动或 UiAutomation 被占用时，作为可选兜底通道自动跳过开屏广告。</string>
+    <string name="app_mode_title">应用跳过策略</string>
+    <string name="app_mode_default">默认（仅启动窗口期）</string>
+    <string name="app_mode_always">始终生效</string>
+    <string name="app_mode_whitelist">白名单禁用</string>
 </resources>

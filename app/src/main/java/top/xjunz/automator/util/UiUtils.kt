@@ -6,19 +6,13 @@ import android.util.TypedValue
 import android.view.View
 import androidx.appcompat.widget.TooltipCompat
 import androidx.collection.SparseArrayCompat
-import androidx.databinding.BindingAdapter
 import top.xjunz.automator.app.AutomatorApp
 
-/**
- * @author xjunz 2021/6/25
- */
-@BindingAdapter("tooltip")
 fun View.setTooltip(text: CharSequence) {
     TooltipCompat.setTooltipText(this, text)
     contentDescription = text
 }
 
-@BindingAdapter("visible")
 fun View.setVisible(visible: Boolean) {
     visibility = if (visible) View.VISIBLE else View.GONE
 }
@@ -36,13 +30,15 @@ private inline fun <reified R : Any> cacheWhenNecessary(attr: Int, block: () -> 
 fun getAttributeColorStateList(context: Context, attr: Int): ColorStateList = cacheWhenNecessary(attr) {
     val value = TypedValue()
     context.theme.resolveAttribute(attr, value, true)
-    return context.getColorStateList(value.resourceId)
+    if (value.resourceId != 0) context.getColorStateList(value.resourceId)
+    else ColorStateList.valueOf(value.data)
 }
 
 fun getAttributeColor(context: Context, attr: Int): Int = cacheWhenNecessary(attr) {
     val value = TypedValue()
     context.theme.resolveAttribute(attr, value, true)
-    return context.getColor(value.resourceId)
+    if (value.resourceId != 0) context.getColor(value.resourceId)
+    else value.data
 }
 
 fun getAttributeColorAsList(context: Context, attr: Int): ColorStateList {

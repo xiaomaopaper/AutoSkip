@@ -4,8 +4,8 @@ import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.ViewGroup
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.databinding.DataBindingUtil
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.recyclerview.widget.RecyclerView
@@ -18,33 +18,34 @@ import top.xjunz.automator.stats.model.SortBy
 import top.xjunz.automator.util.desaturatedMyIconDrawable
 import top.xjunz.automator.util.formatTime
 
-/**
- * @author xjunz 2021/8/11
- */
 class StatsActivity : AppCompatActivity() {
     private lateinit var binding: ActivityStatsBinding
 
     private val statsViewModel by lazy {
-        ViewModelProvider(this).get(StatsViewModel::class.java)
+        ViewModelProvider(this)[StatsViewModel::class.java]
     }
 
     private var adapter: RecordAdapter? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        binding = DataBindingUtil.setContentView(this, R.layout.activity_stats)
+        binding = ActivityStatsBinding.inflate(layoutInflater)
+        setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
-        supportActionBar!!.apply {
-            setDisplayHomeAsUpEnabled(true)
-        }
-        binding.toolbar.setNavigationOnClickListener {
-            finishAfterTransition()
-        }
+        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        binding.toolbar.setNavigationOnClickListener { finishAfterTransition() }
 
         statsViewModel.recordList.observe(this) {
             updateList()
         }
-        statsViewModel.readRecordsWhenNecessary(openFileInput(RECORD_FILE_NAME).fd)
+        val recFile = getFileStreamPath(RECORD_FILE_NAME)
+        if (!recFile.exists()) {
+            runCatching { recFile.createNewFile() }
+        }
+        runCatching {
+            statsViewModel.readRecordsWhenNecessary(openFileInput(RECORD_FILE_NAME).fd)
+        }
     }
 
     private fun updateList() {
@@ -80,7 +81,6 @@ class StatsActivity : AppCompatActivity() {
         return super.onOptionsItemSelected(item)
     }
 
-
     inner class RecordAdapter : RecyclerView.Adapter<RecordAdapter.RecordViewHolder>() {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecordViewHolder {
             return RecordViewHolder(ItemRecordBinding.inflate(layoutInflater, parent, false))
@@ -97,11 +97,7 @@ class StatsActivity : AppCompatActivity() {
                         ivAppIcon.setImageDrawable(desaturatedMyIconDrawable)
                     }
                     val label = record.getLabel()
-                    if (label.isNullOrBlank()) {
-                        tvAppName.text = getString(R.string.unknown_app)
-                    } else {
-                        tvAppName.text = label
-                    }
+                    tvAppName.text = if (label.isNullOrBlank()) getString(R.string.unknown_app) else label
                 }
                 tvCount.text = getString(R.string.format_count, record.source.count)
                 tvTimestamp.text = formatTime(record.source.latestTimestamp)
@@ -109,18 +105,21 @@ class StatsActivity : AppCompatActivity() {
         }
 
         private val detailViewModel by lazy {
-            ViewModelProvider(this@StatsActivity).get(DetailFragment.DetailViewModel::class.java)
+            ViewModelProvider(this@StatsActivity)[DetailFragment.DetailViewModel::class.java]
         }
 
-        inner class RecordViewHolder constructor(val binding: ItemRecordBinding) : RecyclerView.ViewHolder(binding.root) {
+        inner class RecordViewHolder(val binding: ItemRecordBinding) : RecyclerView.ViewHolder(binding.root) {
             init {
                 binding.root.setOnClickListener {
-                    detailViewModel.apply {
-                        appIcon = binding.ivAppIcon.drawable
-                        appName = binding.tvAppName.text
-                        setRecordWrapper(statsViewModel.requireRecords()[adapterPosition])
+                    val pos = bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) {
+                        detailViewModel.apply {
+                            appIcon = binding.ivAppIcon.drawable
+                            appName = binding.tvAppName.text
+                            setRecordWrapper(statsViewModel.requireRecords()[pos])
+                        }
+                        DetailFragment().show(supportFragmentManager, "detail")
                     }
-                    DetailFragment().show(supportFragmentManager, "detail")
                 }
             }
         }

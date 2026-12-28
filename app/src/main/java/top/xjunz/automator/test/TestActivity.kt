@@ -3,30 +3,48 @@ package top.xjunz.automator.test
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.os.Bundle
-import android.view.View
+import android.widget.SeekBar
 import androidx.appcompat.app.AppCompatActivity
-import androidx.databinding.DataBindingUtil
+import androidx.core.widget.doAfterTextChanged
 import top.xjunz.automator.OnCheckResultListener
 import top.xjunz.automator.R
 import top.xjunz.automator.app.AutomatorViewModel
 import top.xjunz.automator.databinding.ActivityTestBinding
 import top.xjunz.automator.model.Result
 
-/**
- * @author xjunz 2021/7/10
- */
 class TestActivity : AppCompatActivity() {
-    private val viewModel by lazy {
-        AutomatorViewModel.get()
-    }
+    private val viewModel by lazy { AutomatorViewModel.get() }
     private lateinit var binding: ActivityTestBinding
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = DataBindingUtil.setContentView(this, R.layout.activity_test)
-        binding.host = this
-    }
+        binding = ActivityTestBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
+        binding.sbWidth.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                binding.testLayout.adjustTargetWidth(progress.toFloat() / seekBar.max)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar) {}
+        })
+
+        binding.sbHeight.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                binding.testLayout.adjustTargetHeight(progress.toFloat() / seekBar.max)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar) {}
+        })
+
+        binding.etTargetText.doAfterTextChanged { text ->
+            binding.skipTarget.text = text?.toString().orEmpty()
+        }
+
+        binding.btnTest.setOnClickListener {
+            viewModel.launchStandaloneCheck(resultListener)
+        }
+    }
 
     private val resultListener: OnCheckResultListener by lazy {
         object : OnCheckResultListener.Stub() {
@@ -35,12 +53,13 @@ class TestActivity : AppCompatActivity() {
                     if (result.passed) {
                         getString(R.string.test_ok)
                     } else {
-                        getString(R.string.test_not_ok) + ":" + when (result.getReason()) {
+                        getString(R.string.test_not_ok) + ": " + when (result.getReason()) {
                             Result.REASON_ILLEGAL_LOCATION -> getString(R.string.illegal_location)
                             Result.REASON_ILLEGAL_SIZE -> getString(R.string.illegal_size)
+                            Result.REASON_ILLEGAL_TEXT -> "非法文本"
                             Result.REASON_ERROR -> getString(R.string.error)
                             Result.REASON_NONE -> getString(R.string.cannot_find)
-                            else -> getString(R.string.unknown_problem)
+                            else -> result.reasonSummary()
                         }
                     }
                 } else {
@@ -58,14 +77,10 @@ class TestActivity : AppCompatActivity() {
                 return
             }
             animate().alpha(0f).setDuration(62).setListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator?) {
+                override fun onAnimationEnd(animation: Animator) {
                     animate().alpha(1f).setListener(null).start()
                 }
             }).start()
         }
-    }
-
-    fun test(view: View) {
-        viewModel.launchStandaloneCheck(resultListener)
     }
 }

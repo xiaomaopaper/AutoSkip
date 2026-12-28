@@ -7,29 +7,23 @@ import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
 import top.xjunz.automator.app.AutomatorViewModel
 
-/**
- * @author xjunz 2021/8/16
- */
 class AutoStarter : BroadcastReceiver() {
 
     private val oneShotBinderReceivedListener = object : Shizuku.OnBinderReceivedListener {
         override fun onBinderReceived() {
             AutomatorViewModel.get().run {
-                app.openFileOutput("on_boot", Context.MODE_PRIVATE).bufferedWriter().apply {
-                    write("binder received")
-                    newLine()
-                    write("permission granted: ${Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED}")
-                    newLine()
-                    write("is_binding: ${isBinding.value}")
-                    newLine()
-                    write("is_running: ${isRunning.value}")
-                    newLine()
-                    if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED &&
-                        isBinding.value != true && isRunning.value != true
-                    ) {
-                        write("starting service...")
-                        toggleService()
-                        isAutoStarted.value = true
+                runCatching {
+                    app.openFileOutput("on_boot", Context.MODE_PRIVATE).bufferedWriter().use { w ->
+                        w.write("binder received\n")
+                        val granted = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                        w.write("permission granted: $granted\n")
+                        w.write("is_binding: ${isBinding.value}\n")
+                        w.write("is_running: ${isRunning.value}\n")
+                        if (granted && isBinding.value != true && isRunning.value != true) {
+                            w.write("starting service...\n")
+                            toggleService()
+                            isAutoStarted.postValue(true)
+                        }
                     }
                 }
             }
