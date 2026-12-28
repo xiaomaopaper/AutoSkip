@@ -20,3 +20,5 @@
 -dontwarn android.hardware.input.**
 -dontwarn rikka.shizuku.**
 -dontwarn rikka.sui.**
+-keep class com.itos.coui.** { *; }
+-dontwarn com.itos.coui.**
