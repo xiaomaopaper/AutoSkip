@@ -9,6 +9,7 @@
 -keep class dev.rikka.tools.refine.** { *; }
 -keep class rikka.shizuku.** { *; }
 -keep class rikka.sui.** { *; }
+-keep class moe.shizuku.** { *; }
 -keep class android.app.UiAutomationHidden { *; }
 -keep class android.app.UiAutomationConnection { *; }
 -keep class android.app.IUiAutomationConnection** { *; }
